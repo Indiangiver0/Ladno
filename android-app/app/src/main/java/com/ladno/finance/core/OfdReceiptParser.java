@@ -96,6 +96,32 @@ public final class OfdReceiptParser {
             Collections.emptyList(), "high", null);
     }
 
+    /**
+     * Shop and item names from a verified response, used only on the device to guess a
+     * category. Best effort: anything unexpected yields an empty string, never an error.
+     */
+    public static String describe(String body) {
+        StringBuilder out = new StringBuilder();
+        try {
+            Map<String, Object> root = object(OfdJson.parse(body));
+            for (Map.Entry<String, Object> entry : root.entrySet()) {
+                String key = entry.getKey().toLowerCase(Locale.ROOT);
+                if ((key.contains("org") || key.contains("title") || key.contains("name")) && entry.getValue() instanceof String)
+                    out.append(entry.getValue()).append('\n');
+            }
+            Map<String, Object> ticket = object(root.get("ticket"));
+            for (Object value : array(ticket.get("items"))) {
+                if (out.length() > 4000) break;
+                Object commodity = object(value).get("commodity");
+                if (commodity instanceof Map) {
+                    Object name = ((Map<?, ?>) commodity).get("name");
+                    if (name instanceof String) out.append(name).append('\n');
+                }
+            }
+        } catch (RuntimeException ignored) { }
+        return out.length() > 4000 ? out.substring(0, 4000) : out.toString();
+    }
+
     public static ImportCandidate fallback(FiscalQrParser.Result qr, String reason) {
         // Network trouble never blocks a QR whose own signed total and time are complete.
         if ("OFD_UNAVAILABLE".equals(reason) || "OFD_INVALID_RESPONSE".equals(reason)) return qr.candidate();

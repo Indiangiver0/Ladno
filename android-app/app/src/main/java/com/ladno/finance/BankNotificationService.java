@@ -86,13 +86,18 @@ public final class BankNotificationService extends NotificationListenerService {
             String namespace = namespace(sbn);
             SourceTokens.NotificationTokens tokens = runtime.tokens.notification(namespace, sbn.getKey(),
                 sbn.getTag(), sbn.getPostTime(), text);
+            String merchant = candidate.amount == null ? null : com.ladno.finance.core.Categorizer.merchantKey(text);
+            String merchantToken = merchant == null ? null
+                : runtime.tokens.hmac("merchant", "notification-merchant-v1", sbn.getPackageName(), merchant);
+            String hint = "expense".equals(candidate.kind) ? com.ladno.finance.core.Categorizer.guessExpense(text) : null;
+            merchant = null;
             text = null;
             candidate = NativeRuntime.safeCandidate(candidate, tokens.uncertain || profileSerial() < 0);
             JSONObject source = NativeJson.object("kind", "notification", "eventId", UUID.randomUUID().toString(),
                 "sourceKeyToken", tokens.sourceKeyToken, "revisionToken", tokens.revisionToken,
                 "accountSurrogate", null, "paymentRefToken", null, "packageName", sbn.getPackageName(),
                 "label", "Уведомление", "capturedAt", Instant.now().toString(), "postTime", sbn.getPostTime());
-            runtime.store.ingestCandidate(source, candidate);
+            runtime.store.ingestCandidate(source, candidate, merchantToken, hint);
             // A later successful event cannot erase evidence of an earlier dropped event.
             notificationStatus.success(overflowed -> runtime.notificationError(overflowed ? overflowError() : null));
         } catch (ContractException e) {

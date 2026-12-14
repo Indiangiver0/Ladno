@@ -29,7 +29,7 @@ public final class StarterCategoryMigrationTest {
             String deleted, renamed;
             try (LedgerStore.Database helper = new LedgerStore.Database(context, name)) {
                 SQLiteDatabase db = helper.getWritableDatabase();
-                evidence.equal("schema version", 2L, (long) db.getVersion());
+                evidence.equal("schema version", (long) LedgerStore.SCHEMA_VERSION, (long) db.getVersion());
                 evidence.equal("starter total", 15L, count(db, "SELECT count(*) FROM categories"));
                 evidence.equal("expense starters", 11L, count(db, "SELECT count(*) FROM categories WHERE kind='expense'"));
                 evidence.equal("income starters", 4L, count(db, "SELECT count(*) FROM categories WHERE kind='income'"));
@@ -94,7 +94,7 @@ public final class StarterCategoryMigrationTest {
             String after;
             try (LedgerStore.Database helper = new LedgerStore.Database(context, name)) {
                 SQLiteDatabase db = helper.getWritableDatabase();
-                evidence.equal("upgraded version", 2L, (long) db.getVersion());
+                evidence.equal("upgraded version", (long) LedgerStore.SCHEMA_VERSION, (long) db.getVersion());
                 for (String table : new String[]{"settings", "transactions", "import_candidates", "source_observations", "candidate_reasons", "candidate_matches", "selected_sources"}) {
                     evidence.equal("preserved " + table, original.getString(table), snapshot(db, table));
                 }
@@ -125,7 +125,7 @@ public final class StarterCategoryMigrationTest {
             try (SQLiteDatabase ignored = v1(name)) { }
             try (LedgerStore.Database helper = new LedgerStore.Database(context, name)) {
                 SQLiteDatabase db = helper.getWritableDatabase();
-                evidence.equal("empty upgrade version", 2L, (long) db.getVersion());
+                evidence.equal("empty upgrade version", (long) LedgerStore.SCHEMA_VERSION, (long) db.getVersion());
                 evidence.equal("empty upgrade starters", 15L, count(db, "SELECT count(*) FROM categories"));
                 evidence.equal("no financial records invented", 0L, count(db, "SELECT count(*) FROM transactions"));
                 evidence.equal("currency not guessed", 0L, count(db, "SELECT initialized FROM settings"));
@@ -158,7 +158,19 @@ public final class StarterCategoryMigrationTest {
     private static String string(SQLiteDatabase db, String sql, String... args) {
         try (Cursor cursor = db.rawQuery(sql, args)) { assertTrue(cursor.moveToFirst()); return cursor.getString(0); }
     }
-    private static String snapshot(SQLiteDatabase db, String table) throws Exception { return snapshotQuery(db, "SELECT * FROM " + table + " ORDER BY rowid"); }
+    /** Schema-3 columns added by migration (all NULL for old rows) are not part of the preserved data. */
+    private static String snapshot(SQLiteDatabase db, String table) throws Exception {
+        StringBuilder columns = new StringBuilder();
+        try (android.database.Cursor info = db.rawQuery("PRAGMA table_info(" + table + ")", null)) {
+            while (info.moveToNext()) {
+                String name = info.getString(info.getColumnIndexOrThrow("name"));
+                if (name.equals("merchant_token") || name.equals("category_hint")) continue;
+                if (columns.length() > 0) columns.append(',');
+                columns.append('"').append(name).append('"');
+            }
+        }
+        return snapshotQuery(db, "SELECT " + columns + " FROM " + table + " ORDER BY rowid");
+    }
     private static String snapshotQuery(SQLiteDatabase db, String sql) throws Exception {
         JSONArray rows = new JSONArray();
         try (Cursor cursor = db.rawQuery(sql, null)) {

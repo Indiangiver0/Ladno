@@ -38,14 +38,28 @@ final class OfdReceiptClient {
         this.connections = connections; this.totalMillis = totalMillis;
     }
 
-    ImportCandidate lookup(FiscalQrParser.Result qr) {
+    /** Candidate plus shop/item names (empty when the OFD gave nothing), for categorisation only. */
+    static final class Lookup {
+        final ImportCandidate candidate;
+        final String description;
+        Lookup(ImportCandidate candidate, String description) { this.candidate = candidate; this.description = description; }
+    }
+
+    ImportCandidate lookup(FiscalQrParser.Result qr) { return lookupDetailed(qr).candidate; }
+
+    Lookup lookupDetailed(FiscalQrParser.Result qr) {
+        AtomicReference<String> description = new AtomicReference<>("");
+        return new Lookup(lookup(qr, description), description.get());
+    }
+
+    private ImportCandidate lookup(FiscalQrParser.Result qr, AtomicReference<String> description) {
         OfdReceiptParser.Request request = OfdReceiptParser.Request.from(qr);
         if (!request.supported()) return qr.candidate();
         AtomicReference<HttpsURLConnection> active = new AtomicReference<>();
         Future<ImportCandidate> result = null;
         long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(totalMillis);
         try {
-            result = NETWORK.submit(() -> fetch(request, qr, active, deadline));
+            result = NETWORK.submit(() -> fetch(request, qr, active, deadline, description));
             return result.get(totalMillis, TimeUnit.MILLISECONDS);
         } catch (InterruptedException error) {
             Thread.currentThread().interrupt();
@@ -61,7 +75,7 @@ final class OfdReceiptClient {
     }
 
     private ImportCandidate fetch(OfdReceiptParser.Request request, FiscalQrParser.Result qr,
-            AtomicReference<HttpsURLConnection> active, long deadline) {
+            AtomicReference<HttpsURLConnection> active, long deadline, AtomicReference<String> description) {
         HttpsURLConnection connection = null;
         try {
             connection = connections.open(requestUrl(request));
@@ -101,6 +115,7 @@ final class OfdReceiptClient {
             String text = StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
                 .onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(body)).toString();
             ImportCandidate parsed = OfdReceiptParser.parse(text, qr);
+            description.set(OfdReceiptParser.describe(text));
             deadline(deadline);
             return parsed;
         } catch (ContractException | OfdResponseLimit error) {

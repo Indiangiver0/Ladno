@@ -111,6 +111,8 @@ public final class FiscalQrParser {
         /** Only feed this receipt locator to per-install, purpose-separated HMAC. */
         public String locator() { return host + "\n" + fiscalSign + "\n" + registerNumber; }
         public String revision() { return amount + "\n" + timestamp; }
+        /** Cash register number: stable per shop, used only as HMAC input for category learning. */
+        public String registerNumber() { return registerNumber; }
         /** A fiscal QR carries the paid total and time signed by the cash register: post it as an expense. */
         public ImportCandidate candidate() {
             return new ImportCandidate("expense", amount, "KZT", date, "source", "",

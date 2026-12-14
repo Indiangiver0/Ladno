@@ -33,7 +33,7 @@ import java.util.UUID;
  * SQLite commit is the success boundary. No raw capture payload is stored.
  */
 public final class LedgerStore implements StorageApi {
-    static final int SCHEMA_VERSION = 2;
+    static final int SCHEMA_VERSION = 3;
     private static volatile LedgerStore instance;
     private final Database helper;
     private LedgerStore(Context context) { helper = new Database(context.getApplicationContext()); }
@@ -71,6 +71,7 @@ public final class LedgerStore implements StorageApi {
                 }
                 runStatement(db, statement);
                 StarterCategories.insertMissing(db);
+                addMerchantRules(db);
             } catch (IOException ex) {
                 throw new ContractException("STORAGE_FAILED", null, "Не удалось создать хранилище.");
             }
@@ -81,11 +82,21 @@ public final class LedgerStore implements StorageApi {
         @Override public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
             // SQLiteOpenHelper wraps this upgrade in a transaction. The existing ledger,
             // revisions, links and source tombstones are never recreated or rewritten.
-            if (oldVersion == 1 && newVersion == SCHEMA_VERSION) {
-                StarterCategories.insertMissing(db);
+            if ((oldVersion == 1 || oldVersion == 2) && newVersion == SCHEMA_VERSION) {
+                if (oldVersion == 1) StarterCategories.insertMissing(db);
+                addMerchantRules(db);
                 return;
             }
             throw new ContractException("STORAGE_FAILED", null, "Версия хранилища не поддерживается.");
+        }
+        /** Schema 3: opaque per-install merchant tokens (HMAC) and the user's merchant -> category rules. */
+        private static void addMerchantRules(SQLiteDatabase db) {
+            String token = " TEXT CHECK(merchant_token IS NULL OR (length(merchant_token)=64 AND merchant_token NOT GLOB '*[^0-9a-f]*'))";
+            db.execSQL("ALTER TABLE transactions ADD COLUMN merchant_token" + token);
+            db.execSQL("ALTER TABLE import_candidates ADD COLUMN merchant_token" + token);
+            db.execSQL("ALTER TABLE import_candidates ADD COLUMN category_hint TEXT CHECK(category_hint IS NULL OR length(category_hint) BETWEEN 1 AND 80)");
+            db.execSQL("CREATE TABLE merchant_rules (merchant_token TEXT PRIMARY KEY NOT NULL CHECK(length(merchant_token)=64 AND merchant_token NOT GLOB '*[^0-9a-f]*'), "
+                + "category_id TEXT NOT NULL REFERENCES categories(id), updated_at TEXT NOT NULL)");
         }
         @Override public void onDowngrade(SQLiteDatabase db, int oldVersion, int newVersion) {
             throw new ContractException("STORAGE_FAILED", null, "Версия хранилища не поддерживается.");
@@ -240,8 +251,37 @@ public final class LedgerStore implements StorageApi {
             value.put("revision", revision + 1);
             value.put("updated_at", now());
             if (db.update("transactions", value, "id=? AND revision=? AND deleted=0", new String[]{id, Long.toString(revision)}) != 1) throw conflict();
+            learn(db, id, input.categoryId);
         }
         return obj("record", loadRecord(db, id, false));
+    }
+    /** The user's choice for a captured operation becomes the rule for that merchant. */
+    private void learn(SQLiteDatabase db, String transactionId, String categoryId) {
+        if (categoryId == null) return;
+        String token = null;
+        try (Cursor cursor = db.rawQuery("SELECT merchant_token FROM transactions WHERE id=?", new String[]{transactionId})) {
+            if (cursor.moveToFirst() && !cursor.isNull(0)) token = cursor.getString(0);
+        }
+        if (token == null) return;
+        db.insertWithOnConflict("merchant_rules", null, values("merchant_token", token, "category_id", categoryId,
+                "updated_at", now()), SQLiteDatabase.CONFLICT_REPLACE);
+    }
+    /** User rule for this merchant first, then the offline dictionary guess, else no category. */
+    private String suggestCategory(SQLiteDatabase db, String kind, String merchantToken, String hint) {
+        if (kind == null) return null;
+        if (merchantToken != null) {
+            try (Cursor cursor = db.rawQuery("SELECT r.category_id FROM merchant_rules r JOIN categories c ON c.id=r.category_id WHERE r.merchant_token=? AND c.deleted=0 AND c.kind=?",
+                    new String[]{merchantToken, kind})) {
+                if (cursor.moveToFirst()) return cursor.getString(0);
+            }
+        }
+        if (hint != null) {
+            try (Cursor cursor = db.rawQuery("SELECT id FROM categories WHERE deleted=0 AND kind=? AND name=? ORDER BY id LIMIT 1",
+                    new String[]{kind, hint})) {
+                if (cursor.moveToFirst()) return cursor.getString(0);
+            }
+        }
+        return null;
     }
     private static ContentValues transactionValues(TransactionInput input) {
         return values("kind", input.kind, "operation_date", input.date, "amount", input.money.amount,
@@ -325,9 +365,18 @@ public final class LedgerStore implements StorageApi {
         if (input == null) throw JsonChecks.invalid("candidate");
         ImportCandidate candidate = ImportCandidate.fromJson(input.toJson());
         if (candidate.paymentReference != null) throw JsonChecks.invalid("paymentReference");
-        return atomic(db -> ingest(db, source, candidate));
+        return atomic(db -> ingest(db, source, candidate, null, null));
     }
-    private JSONObject ingest(SQLiteDatabase db, IngestSource source, ImportCandidate candidate) {
+    /** Same as ingestCandidate, plus an opaque merchant token and an offline category guess. */
+    public synchronized JSONObject ingestCandidate(JSONObject sourceJson, ImportCandidate input, String merchantToken, String categoryHint) {
+        if (merchantToken != null && !merchantToken.matches("[0-9a-f]{64}")) throw JsonChecks.invalid("merchantToken");
+        if (categoryHint != null && (categoryHint.isEmpty() || categoryHint.length() > 80)) throw JsonChecks.invalid("categoryHint");
+        IngestSource source = IngestSource.fromJson(sourceJson);
+        ImportCandidate candidate = ImportCandidate.fromJson(input.toJson());
+        if (candidate.paymentReference != null) throw JsonChecks.invalid("paymentReference");
+        return atomic(db -> ingest(db, source, candidate, merchantToken, categoryHint));
+    }
+    private JSONObject ingest(SQLiteDatabase db, IngestSource source, ImportCandidate candidate, String merchantToken, String categoryHint) {
         if (source.kind.equals("notification") && !exists(db, "SELECT 1 FROM selected_sources WHERE package_name=?", source.packageName)) {
             throw new ContractException("VALIDATION", "source", "Источник не выбран.");
         }
@@ -350,6 +399,8 @@ public final class LedgerStore implements StorageApi {
                 "scale", candidate.currency == null ? null : Money.scale(candidate.currency),
                 "operation_date", candidate.date, "date_origin", candidate.dateOrigin, "note", candidate.note,
                 "confidence", candidate.confidence, "transaction_id", null);
+        value.put("merchant_token", merchantToken);
+        value.put("category_hint", categoryHint);
         db.insertOrThrow("import_candidates", null, value);
         db.insertOrThrow("source_observations", null, values("id", uuid(), "candidate_id", id,
                 "source_kind", source.kind, "event_id", source.eventId, "provider_package", provider,
@@ -419,6 +470,12 @@ public final class LedgerStore implements StorageApi {
                     crossChannel = target;
             }
             if (crossChannel != null) {
+                // The other channel may know the shop when this one did not (or vice versa).
+                String category = suggestCategory(db, candidate.kind, merchantToken, categoryHint);
+                if (category != null) db.execSQL("UPDATE transactions SET category_id=?, revision=revision+1, updated_at=? WHERE id=? AND category_id IS NULL",
+                        new Object[]{category, now(), crossChannel});
+                if (merchantToken != null) db.execSQL("UPDATE transactions SET merchant_token=? WHERE id=? AND merchant_token IS NULL",
+                        new Object[]{merchantToken, crossChannel});
                 resolve(db, id, 1, "linked", crossChannel);
                 matches.clear();
                 outcome = "linked";
@@ -426,8 +483,10 @@ public final class LedgerStore implements StorageApi {
             if (!matches.isEmpty()) addReason(reasons, "POSSIBLE_DUPLICATE");
             if (complete && setup && source.hasIdentity() && reasons.isEmpty() && candidate.confidence.equals("high")) {
                 TransactionInput transaction = new TransactionInput(obj("kind", candidate.kind, "date", candidate.date,
-                        "amount", candidate.amount, "currency", candidate.currency, "categoryId", null, "note", candidate.note));
+                        "amount", candidate.amount, "currency", candidate.currency,
+                        "categoryId", suggestCategory(db, candidate.kind, merchantToken, categoryHint), "note", candidate.note));
                 String recordId = insertTransaction(db, transaction, source.kind);
+                if (merchantToken != null) db.execSQL("UPDATE transactions SET merchant_token=? WHERE id=?", new Object[]{merchantToken, recordId});
                 resolve(db, id, 1, "posted", recordId);
                 outcome = "posted";
             } else outcome = "review";
@@ -472,11 +531,24 @@ public final class LedgerStore implements StorageApi {
             boolean possible = exists(db, "SELECT 1 FROM candidate_matches WHERE candidate_id=? LIMIT 1", id)
                     || !weakMatches(db, input.kind, input.money.amount, input.money.currency, input.date).isEmpty();
             if (possible && !confirmDistinct) throw new ContractException("REFERENCE_CONFLICT", "confirmDistinct", "Проверьте похожие операции и подтвердите отдельную покупку.");
-            String source;
-            try (Cursor cursor = db.rawQuery("SELECT source FROM import_candidates WHERE id=?", new String[]{id})) {
-                if (!cursor.moveToFirst()) throw conflict(); source = cursor.getString(0);
+            String source, merchantToken, hint;
+            try (Cursor cursor = db.rawQuery("SELECT source, merchant_token, category_hint FROM import_candidates WHERE id=?", new String[]{id})) {
+                if (!cursor.moveToFirst()) throw conflict();
+                source = cursor.getString(0);
+                merchantToken = cursor.isNull(1) ? null : cursor.getString(1);
+                hint = cursor.isNull(2) ? null : cursor.getString(2);
+            }
+            boolean chosen = input.categoryId != null;
+            if (!chosen) {
+                String suggested = suggestCategory(db, input.kind, merchantToken, hint);
+                if (suggested != null) input = new TransactionInput(obj("kind", input.kind, "date", input.date,
+                        "amount", input.money.amount, "currency", input.money.currency, "categoryId", suggested, "note", input.note));
             }
             transactionId = insertTransaction(db, input, source);
+            if (merchantToken != null) {
+                db.execSQL("UPDATE transactions SET merchant_token=? WHERE id=?", new Object[]{merchantToken, transactionId});
+                if (chosen) learn(db, transactionId, input.categoryId);
+            }
             ContentValues update = values("kind", input.kind, "amount", input.money.amount, "currency", input.money.currency,
                     "scale", input.money.scale, "operation_date", input.date, "date_origin", "user", "note", input.note);
             if (db.update("import_candidates", update, "id=?", new String[]{id}) != 1) throw conflict();

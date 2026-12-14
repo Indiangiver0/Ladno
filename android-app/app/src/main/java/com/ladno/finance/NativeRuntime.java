@@ -292,7 +292,11 @@ final class NativeRuntime {
     }
 
     private void ingestQr(String jobId, FiscalQrParser.Result qr) {
-        ImportCandidate parsed = ofd.lookup(qr);
+        OfdReceiptClient.Lookup lookup = ofd.lookupDetailed(qr);
+        ImportCandidate parsed = lookup.candidate;
+        // A register number identifies one shop's cash desk for every OFD: learning key.
+        String merchantToken = tokens.hmac("merchant", "receipt-register-v1", qr.registerNumber());
+        String hint = com.ladno.finance.core.Categorizer.guessExpense(lookup.description);
         // Preserve the exact 0.3.0 QR observation identity for both local
         // fallback and verified API. API metadata/confidence must not
         // resurrect an ignored or manually edited/posted observation.
@@ -302,7 +306,7 @@ final class NativeRuntime {
         JSONObject source = NativeJson.object("kind", "receipt", "eventId", UUID.randomUUID().toString(),
             "sourceKeyToken", sourceKey, "revisionToken", revision, "accountSurrogate", null,
             "paymentRefToken", null, "packageName", null, "label", "Чек", "capturedAt", Instant.now().toString(), "postTime", null);
-        JSONObject committed = store.ingestCandidate(source, sanitized);
+        JSONObject committed = store.ingestCandidate(source, sanitized, merchantToken, hint);
         finish(jobId, "completed", null, ScanOutcome.fromIngest(committed));
     }
 
