@@ -22,7 +22,22 @@ public final class BankMessageParser {
     private static final Pattern OUTGOING_TRANSFER = Pattern.compile("(?iu)(?<![\\p{L}\\p{N}_])(?:вы\\s+(?:перевели|отправили)|you\\s+(?:sent|transferred)|исходящий\\s+перевод|отправлен\\s+перевод|шығыс\\s+аударым)(?![\\p{L}\\p{N}_])");
     private static final Pattern INCOMING_TRANSFER = Pattern.compile("(?iu)(?<![\\p{L}\\p{N}_])(?:вам\\s+(?:перевели|отправили)|получен\\s+перевод|перевод\\s+(?:получен|зачислен)|входящий\\s+перевод|transfer\\s+received|кіріс\\s+аударым)(?![\\p{L}\\p{N}_])");
     private static final Pattern OWN_ACCOUNTS = Pattern.compile("(?iu)(?:между\\s+своими|на\\s+свой\\s+сч[её]т|на\\s+свою\\s+карту|между\\s+вашими|between\\s+(?:your|own)\\s+accounts|to\\s+(?:your|own)\\s+account|өз\\s+шоттар)");
+    // Thousands grouped with "," or "." ("1,500.00 ₸", "12.500 KZT", "1,500 ₸"). For tenge-like
+    // currencies (at most 2 decimals) three digits after a separator can only be a group.
+    private static final Pattern GROUPED = Pattern.compile("(?<![0-9.,])([1-9][0-9]{0,2}(?:([,.])[0-9]{3})(?:\\2[0-9]{3})*)(?:([.,])([0-9]{1,2}))?(?![0-9])(?=\\s*(?:KZT|RUB|USD|EUR|₸|₽|€|\\$))");
     private BankMessageParser() {}
+    static String ungroup(String text) {
+        Matcher matcher = GROUPED.matcher(text);
+        StringBuffer out = new StringBuffer();
+        while (matcher.find()) {
+            String group = matcher.group(2), decimal = matcher.group(3);
+            if (decimal != null && decimal.equals(group)) { matcher.appendReplacement(out, Matcher.quoteReplacement(matcher.group())); continue; }
+            String value = matcher.group(1).replace(group, "") + (decimal == null ? "" : "." + matcher.group(4));
+            matcher.appendReplacement(out, Matcher.quoteReplacement(value));
+        }
+        matcher.appendTail(out);
+        return out.toString();
+    }
     public static ImportCandidate parse(String text, long postTimeMillis, String zoneId, boolean allowPostTimeDate) {
         if (text == null || text.trim().isEmpty()) return ParseSupport.unavailable("UNAVAILABLE");
         if (text.length() > 65536) return ParseSupport.unavailable("LIMIT_EXCEEDED");
@@ -39,7 +54,7 @@ public final class BankMessageParser {
             signMatcher.appendReplacement(unsigned, "");
         }
         signMatcher.appendTail(unsigned);
-        transactionText = unsigned.toString();
+        transactionText = ungroup(unsigned.toString());
         boolean outgoing = OUTGOING_TRANSFER.matcher(transactionText).find();
         boolean incoming = INCOMING_TRANSFER.matcher(transactionText).find();
         boolean ownAccounts = OWN_ACCOUNTS.matcher(transactionText).find();

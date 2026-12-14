@@ -100,7 +100,7 @@
     var income = BigInt('0'), expense = BigInt('0');
     filtered.forEach(function (record) { if (record.kind === 'income') income += minor(record.amount); else expense += minor(record.amount); });
     return {
-      schemaVersion: 3, settings: settings, currencies: currencies, selection: { month: month, currency: code },
+      schemaVersion: 4, settings: settings, currencies: currencies, selection: { month: month, currency: code },
       records: filtered, categories: categories, imports: imports.filter(function (candidate) { return candidate.status === 'needs_review'; }), sources: sources,
       summary: selected ? { month: month, currency: code, scale: selected.scale, income: decimal(income, selected.scale), expense: decimal(expense, selected.scale), net: decimal(income - expense, selected.scale) } : null,
       permissions: { notificationAccess: false, cameraGranted: false }, packages: [],

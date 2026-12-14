@@ -83,6 +83,9 @@ public final class BankNotificationService extends NotificationListenerService {
                 text = "LIMIT_EXCEEDED";
                 candidate = NativeRuntime.unavailableCandidate("LIMIT_EXCEEDED");
             }
+            // Ride statuses, promos and other pushes with neither an amount nor an operation word
+            // are not operations: never put them in the review queue.
+            if (candidate.amount == null && candidate.kind == null) return;
             String namespace = namespace(sbn);
             SourceTokens.NotificationTokens tokens = runtime.tokens.notification(namespace, sbn.getKey(),
                 sbn.getTag(), sbn.getPostTime(), text);

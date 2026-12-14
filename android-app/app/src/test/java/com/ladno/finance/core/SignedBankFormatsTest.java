@@ -60,6 +60,17 @@ public class SignedBankFormatsTest {
         assertEquals("expense", value.kind);
     }
 
+    @Test public void commaAndDotThousandsAsInFreedomPushes() {
+        ImportCandidate freedom = bank("Freedom Bank\nПокупка 1,500.00 KZT SMALL");
+        assertEquals("1500.00", freedom.amount); assertEquals("expense", freedom.kind);
+        assertEquals("12500.50", bank("Оплата -12,500.50 ₸").amount);
+        assertEquals("1234567.00", bank("Зачисление 1,234,567 ₸").amount);
+        assertEquals("2500.75", bank("Покупка 2.500,75 ₸").amount);
+        assertEquals("1500.00", bank("Покупка 1,500 ₸").amount);
+        assertEquals("15.50", bank("Покупка 15,50 ₸").amount);
+        assertNull(bank("Paid 1.234 KWD").amount); // 3-decimal currencies stay ambiguous
+    }
+
     @Test public void phoneNumbersAndDatesAreNotSigns() {
         ImportCandidate value = bank("Покупка 1 000 ₸ 2026-10-31 +7 701 000 00 00");
         assertEquals("1000.00", value.amount);

@@ -33,7 +33,7 @@ import java.util.UUID;
  * SQLite commit is the success boundary. No raw capture payload is stored.
  */
 public final class LedgerStore implements StorageApi {
-    static final int SCHEMA_VERSION = 3;
+    static final int SCHEMA_VERSION = 4;
     private static volatile LedgerStore instance;
     private final Database helper;
     private LedgerStore(Context context) { helper = new Database(context.getApplicationContext()); }
@@ -82,12 +82,22 @@ public final class LedgerStore implements StorageApi {
         @Override public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
             // SQLiteOpenHelper wraps this upgrade in a transaction. The existing ledger,
             // revisions, links and source tombstones are never recreated or rewritten.
-            if ((oldVersion == 1 || oldVersion == 2) && newVersion == SCHEMA_VERSION) {
+            if (oldVersion >= 1 && oldVersion <= 3 && newVersion == SCHEMA_VERSION) {
                 if (oldVersion == 1) StarterCategories.insertMissing(db);
-                addMerchantRules(db);
+                if (oldVersion <= 2) addMerchantRules(db);
+                dismissAmountlessPushes(db);
                 return;
             }
             throw new ContractException("STORAGE_FAILED", null, "Версия хранилища не поддерживается.");
+        }
+        /**
+         * Schema 4, one-time: pushes captured without any amount (ride statuses, promos, and
+         * amounts in formats older versions could not read) cannot be posted from the stored
+         * fields. They are marked ignored, not deleted, so the review queue becomes usable.
+         */
+        private static void dismissAmountlessPushes(SQLiteDatabase db) {
+            db.execSQL("UPDATE import_candidates SET status='ignored', revision=revision+1 "
+                + "WHERE status='needs_review' AND source='notification' AND amount IS NULL");
         }
         /** Schema 3: opaque per-install merchant tokens (HMAC) and the user's merchant -> category rules. */
         private static void addMerchantRules(SQLiteDatabase db) {

@@ -29,8 +29,8 @@ public class BankMessageExpansionTest {
             assertNull(suffix, value.amount);
             review(value);
         }
-        review(bank("Пополнение 1.234 тг 31.10.2026"));
-        assertNull(bank("Пополнение 1.234 тг 31.10.2026").amount);
+        // Tenge has 2 decimals: "1.234 тг" can only be one thousand two hundred thirty four.
+        assertEquals("1234.00", bank("Пополнение 1.234 тг 31.10.2026").amount);
     }
 
     @Test public void explicitOutgoingAndIncomingTransfersPrefillDirection() {
