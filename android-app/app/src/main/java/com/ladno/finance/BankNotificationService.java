@@ -89,11 +89,14 @@ public final class BankNotificationService extends NotificationListenerService {
             String namespace = namespace(sbn);
             SourceTokens.NotificationTokens tokens = runtime.tokens.notification(namespace, sbn.getKey(),
                 sbn.getTag(), sbn.getPostTime(), text);
-            String merchant = candidate.amount == null ? null : com.ladno.finance.core.Categorizer.merchantKey(text);
-            String merchantToken = merchant == null ? null
-                : runtime.tokens.hmac("merchant", "notification-merchant-v1", sbn.getPackageName(), merchant);
-            String hint = "expense".equals(candidate.kind) ? com.ladno.finance.core.Categorizer.guessExpense(text) : null;
-            String label = candidate.amount == null ? null : com.ladno.finance.core.Categorizer.merchantLabel(text);
+            String merchant = null, merchantToken = null, hint = null, label = null;
+            try {
+                // Categorisation is a convenience: it must never stop the operation from being recorded.
+                merchant = candidate.amount == null ? null : com.ladno.finance.core.Categorizer.merchantKey(text);
+                hint = "expense".equals(candidate.kind) ? com.ladno.finance.core.Categorizer.guessExpense(text) : null;
+                label = candidate.amount == null ? null : com.ladno.finance.core.Categorizer.merchantLabel(text);
+            } catch (RuntimeException | LinkageError categorizerFailure) { merchant = null; hint = null; label = null; }
+            if (merchant != null) merchantToken = runtime.tokens.hmac("merchant", "notification-merchant-v1", sbn.getPackageName(), merchant);
             merchant = null;
             text = null;
             candidate = NativeRuntime.withNote(NativeRuntime.safeCandidate(candidate, tokens.uncertain || profileSerial() < 0), label);
@@ -108,7 +111,7 @@ public final class BankNotificationService extends NotificationListenerService {
             runtime.tokens.captureGap();
             if ("VALIDATION".equals(e.code) && "source".equals(e.field)) return; // Deselected while this event was queued.
             runtime.notificationError(NativeJson.error(e.code, e.field, e.getMessage()));
-        } catch (RuntimeException | OutOfMemoryError ignored) {
+        } catch (RuntimeException | OutOfMemoryError | LinkageError ignored) {
             // Never log source text, identifiers, parser input, or raw exception messages.
             // Storage commits are atomic; a failed capture cannot become a fake expense.
             runtime.tokens.captureGap();

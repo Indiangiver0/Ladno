@@ -488,7 +488,7 @@
     append(result, append(node('div', 'import-heading'), node('h3', 'import-source', title), pill('Проверить', 'amber')), money(candidate.amount, candidate.currency, 'import-money'), append(node('div', 'import-fields'), node('span', '', kindName(candidate.kind)), node('span', '', dateLabel(candidate.date)), node('span', '', sourceName(candidate.source))));
     if (candidate.note) result.appendChild(node('p', 'small muted', candidate.note));
     attr(result, 'data-import-id', candidate.id);
-    append(result, reasonList(candidate), append(node('div', 'import-actions'), action('reviewCandidate', 'Проверить поля', { id: candidate.id, className: 'button soft', disabled: ui.busy }), candidate.source === 'receipt' ? action('dismissImport', 'Убрать', { id: candidate.id, className: 'button secondary', icon: 'trash', iconSize: 16, ariaLabel: 'Убрать неучтённый чек из разбора', disabled: ui.busy }) : null));
+    append(result, reasonList(candidate), append(node('div', 'import-actions'), action('reviewCandidate', 'Проверить поля', { id: candidate.id, className: 'button soft', disabled: ui.busy }), action('dismissImport', 'Убрать', { id: candidate.id, className: 'button secondary', icon: 'trash', iconSize: 16, ariaLabel: candidate.source === 'receipt' ? 'Убрать неучтённый чек из разбора' : 'Убрать уведомление из разбора', disabled: ui.busy })));
     return result;
   }
   function importsPage(state, ui) {

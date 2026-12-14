@@ -53,13 +53,17 @@ public final class Categorizer {
             "nike", "одежд", "обув", "магазин", "shop", "store", "mall", "молл", "трц");
     }
 
+    private static final String EDGE = "(?:(?<=[\\p{L}\\p{N}])(?![\\p{L}\\p{N}])|(?<![\\p{L}\\p{N}])(?=[\\p{L}\\p{N}]))";
+
     private Categorizer() { }
 
     private static void rule(String category, String... keywords) {
-        StringBuilder pattern = new StringBuilder("(?iuU)(?:");
+        // Android's regex engine has no UNICODE_CHARACTER_CLASS flag and its \\b is ASCII-only for
+        // Cyrillic, so word edges are spelled out with Unicode letter/digit look-arounds.
+        StringBuilder pattern = new StringBuilder("(?iu)(?:");
         for (int i = 0; i < keywords.length; i++) {
             if (i > 0) pattern.append('|');
-            pattern.append(keywords[i]);
+            pattern.append(keywords[i].replace("\\b", EDGE));
         }
         EXPENSE.put(category, Pattern.compile(pattern.append(')').toString()));
     }

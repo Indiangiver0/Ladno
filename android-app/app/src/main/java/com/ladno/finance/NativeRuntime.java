@@ -305,7 +305,9 @@ final class NativeRuntime {
         ImportCandidate parsed = lookup.candidate;
         // A register number identifies one shop's cash desk for every OFD: learning key.
         String merchantToken = tokens.hmac("merchant", "receipt-register-v1", qr.registerNumber());
-        String hint = com.ladno.finance.core.Categorizer.guessExpense(lookup.description);
+        String hint;
+        try { hint = com.ladno.finance.core.Categorizer.guessExpense(lookup.description); }
+        catch (RuntimeException | LinkageError categorizerFailure) { hint = null; }
         String shop = lookup.description.isEmpty() ? null : lookup.description.split("\n", 2)[0].trim();
         // Preserve the exact 0.3.0 QR observation identity for both local
         // fallback and verified API. API metadata/confidence must not

@@ -363,7 +363,13 @@
   function confirmDelete(action, id, element) {
     var item = find(action === 'dismissImport' ? state.imports : action === 'deleteTransaction' ? state.records : state.categories, id);
     if (!item) { ui.error = { code: 'NOT_FOUND', message: 'Запись недоступна. Обновите список.', field: null }; paint(); refresh(); return; }
-    if (action === 'dismissImport' && (item.source !== 'receipt' || item.status !== 'needs_review')) return;
+    if (action === 'dismissImport' && item.status !== 'needs_review') return;
+    if (action === 'dismissImport') {
+      // Removing an unprocessed item changes no totals: one tap, no "are you sure" dialog.
+      mutate('reviewCandidate', { id: item.id, expectedRevision: item.revision, decision: 'ignore' }, null,
+        item.source === 'receipt' ? 'Чек убран из разбора.' : 'Уведомление убрано из разбора.');
+      return;
+    }
     opener = focusDescription(element);
     confirmation = { action: action, id: item.id, expectedRevision: item.revision }; ui.error = null; paint();
   }
