@@ -93,9 +93,10 @@ public final class BankNotificationService extends NotificationListenerService {
             String merchantToken = merchant == null ? null
                 : runtime.tokens.hmac("merchant", "notification-merchant-v1", sbn.getPackageName(), merchant);
             String hint = "expense".equals(candidate.kind) ? com.ladno.finance.core.Categorizer.guessExpense(text) : null;
+            String label = candidate.amount == null ? null : com.ladno.finance.core.Categorizer.merchantLabel(text);
             merchant = null;
             text = null;
-            candidate = NativeRuntime.safeCandidate(candidate, tokens.uncertain || profileSerial() < 0);
+            candidate = NativeRuntime.withNote(NativeRuntime.safeCandidate(candidate, tokens.uncertain || profileSerial() < 0), label);
             JSONObject source = NativeJson.object("kind", "notification", "eventId", UUID.randomUUID().toString(),
                 "sourceKeyToken", tokens.sourceKeyToken, "revisionToken", tokens.revisionToken,
                 "accountSurrogate", null, "paymentRefToken", null, "packageName", sbn.getPackageName(),

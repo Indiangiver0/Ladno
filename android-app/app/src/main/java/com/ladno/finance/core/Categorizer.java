@@ -76,7 +76,7 @@ public final class Categorizer {
     private static final Pattern SERVICE_WORDS = Pattern.compile("(?iu)(?<![\\p{L}])(?:"
         + "покупка|оплата|оплачено|списание|списано|платеж|платёж|перевод|переводы|пополнение|поступление|зачисление|"
         + "зачислено|поступило|успешно|успешная|операция|баланс|доступно|остаток|карта|карты|картой|счет|счёт|"
-        + "kaspi|gold|halyk|freedom|bank|банк|homebank|вы|вам|от|на|в|по|с|за|для|"
+        + "kaspi|gold|halyk|freedom|bank|банк|homebank|samsung|wallet|pay|google|visa|mastercard|вы|вам|от|на|в|по|с|за|для|"
         + "kzt|тг|тенге|теңге|purchase|payment|paid|debited|credited|received|card|balance|available|"
         + "төлем|сатып|алу|аударым|толықтыру|түсті|қалдық)(?![\\p{L}])");
 
@@ -92,6 +92,26 @@ public final class Categorizer {
         value = value.replaceAll("[^\\p{L}&]+", " ").replaceAll("\\s+", " ").trim();
         if (value.replace(" ", "").length() < 3) return null;
         return value.length() > 120 ? value.substring(0, 120) : value;
+    }
+
+    /**
+     * Human-readable shop/counterparty name from a bank push, e.g. "ИП Арман" or "MAGNUM CASH&CARRY":
+     * every word with digits, money, dates, card masks or service words is dropped. Null if none.
+     */
+    public static String merchantLabel(String text) {
+        if (text == null) return null;
+        StringBuilder out = new StringBuilder();
+        for (String raw : Normalizer.normalize(text, Normalizer.Form.NFKC).split("[\\s\\u00a0\\u202f]+")) {
+            String word = raw.replaceAll("^[^\\p{L}\\p{N}&]+|[^\\p{L}\\p{N}&.]+$", "").replaceAll("\\.+$", "");
+            if (word.isEmpty() || word.matches(".*[0-9].*") || !word.matches(".*\\p{L}.*")) continue;
+            boolean initial = word.matches("\\p{Lu}") && raw.matches(".*\\p{Lu}\\.[^\\p{L}]*");
+            if (initial) word = word + ".";
+            else if (SERVICE_WORDS.matcher(normalize(word)).matches()) continue;
+            if (out.length() + word.length() + 1 > 60) break;
+            if (out.length() > 0) out.append(' ');
+            out.append(word);
+        }
+        return out.length() < 3 ? null : out.toString();
     }
 
     static String normalize(String text) {

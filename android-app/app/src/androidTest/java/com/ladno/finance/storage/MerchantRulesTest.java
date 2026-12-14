@@ -29,12 +29,23 @@ public final class MerchantRulesTest {
         JSONObject record = guessed.getJSONObject("record");
         assertEquals(products, record.getString("categoryId"));
 
+        // An earlier uncategorised purchase at the same merchant (no dictionary guess)...
+        String a0 = base + ".44";
+        JSONObject earlier = f.store.ingestCandidate(source("notification", "z-" + run, "z-rev-" + run, null, null),
+            candidate(a0, "2031-04-04"), merchant, null);
+        // (the existing rule-less merchant has no rule yet, so the dictionary-less push stays uncategorised)
+        assertTrue(earlier.getJSONObject("record").isNull("categoryId"));
         // The user moves it to "Кафе": the next purchase at the same merchant follows the user.
         f.store.execute("saveTransaction", transaction(record.getString("id"), record.getLong("revision"), "expense",
             "2031-04-01", a1, "KZT", cafe, ""));
         JSONObject learned = f.store.ingestCandidate(source("notification", "b-" + run, "b-rev-" + run, null, null),
             candidate(a2, "2031-04-02"), merchant, "Продукты");
         assertEquals(cafe, learned.getJSONObject("record").getString("categoryId"));
+        // ...and the earlier uncategorised one was filled in by the new rule too.
+        JSONArray april = f.store.state("2031-04", "KZT").getJSONArray("records");
+        for (int i = 0; i < april.length(); i++)
+            if (april.getJSONObject(i).getString("id").equals(earlier.getJSONObject("record").getString("id")))
+                assertEquals(cafe, april.getJSONObject(i).getString("categoryId"));
 
         JSONObject unrelated = f.store.ingestCandidate(source("notification", "c-" + run, "c-rev-" + run, null, null),
             candidate(a3, "2031-04-03"), other, null);

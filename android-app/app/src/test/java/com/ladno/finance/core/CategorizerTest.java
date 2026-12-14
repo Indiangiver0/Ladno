@@ -31,4 +31,11 @@ public class CategorizerTest {
         assertNotEquals(a, Categorizer.merchantKey("Halyk\nПокупка 900 ₸ ИП Болат"));
         assertNull(Categorizer.merchantKey("Покупка 900 ₸"));
     }
+
+    @Test public void merchantLabelKeepsOnlyTheShopName() {
+        assertEquals("ИП Арман", Categorizer.merchantLabel("Halyk\nПокупка 4 500,00 ₸ ИП Арман 12.11.2026 Доступно: 150 000 ₸"));
+        assertEquals("MAGNUM CASH&CARRY", Categorizer.merchantLabel("Samsung Wallet\n₸1,500.00 MAGNUM CASH&CARRY"));
+        assertEquals("Айгерим С.", Categorizer.merchantLabel("Перевод -5 000 ₸ Айгерим С."));
+        assertNull(Categorizer.merchantLabel("Покупка 900 ₸ карта *1234"));
+    }
 }

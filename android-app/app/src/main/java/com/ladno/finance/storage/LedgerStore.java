@@ -275,6 +275,10 @@ public final class LedgerStore implements StorageApi {
         if (token == null) return;
         db.insertWithOnConflict("merchant_rules", null, values("merchant_token", token, "category_id", categoryId,
                 "updated_at", now()), SQLiteDatabase.CONFLICT_REPLACE);
+        // Earlier uncategorised operations at the same merchant follow the new rule at once.
+        db.execSQL("UPDATE transactions SET category_id=?, revision=revision+1, updated_at=? WHERE merchant_token=? "
+                + "AND category_id IS NULL AND deleted=0 AND kind=(SELECT kind FROM categories WHERE id=?)",
+                new Object[]{categoryId, now(), token, categoryId});
     }
     /** User rule for this merchant first, then the offline dictionary guess, else no category. */
     private String suggestCategory(SQLiteDatabase db, String kind, String merchantToken, String hint) {

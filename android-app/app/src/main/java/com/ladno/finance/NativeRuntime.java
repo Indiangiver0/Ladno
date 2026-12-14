@@ -306,17 +306,28 @@ final class NativeRuntime {
         // A register number identifies one shop's cash desk for every OFD: learning key.
         String merchantToken = tokens.hmac("merchant", "receipt-register-v1", qr.registerNumber());
         String hint = com.ladno.finance.core.Categorizer.guessExpense(lookup.description);
+        String shop = lookup.description.isEmpty() ? null : lookup.description.split("\n", 2)[0].trim();
         // Preserve the exact 0.3.0 QR observation identity for both local
         // fallback and verified API. API metadata/confidence must not
         // resurrect an ignored or manually edited/posted observation.
         String sourceKey = tokens.hmac("receipt-source", "receipt-fiscal-qr-v1", qr.locator());
         String revision = tokens.hmac("receipt-revision", "receipt-fiscal-qr-v1", qr.locator(), qr.revision());
-        ImportCandidate sanitized = safeCandidate(parsed, tokens.isUncertain());
+        ImportCandidate sanitized = withNote(safeCandidate(parsed, tokens.isUncertain()), shop);
         JSONObject source = NativeJson.object("kind", "receipt", "eventId", UUID.randomUUID().toString(),
             "sourceKeyToken", sourceKey, "revisionToken", revision, "accountSurrogate", null,
             "paymentRefToken", null, "packageName", null, "label", "Чек", "capturedAt", Instant.now().toString(), "postTime", null);
         JSONObject committed = store.ingestCandidate(source, sanitized, merchantToken, hint);
         finish(jobId, "completed", null, ScanOutcome.fromIngest(committed));
+    }
+
+    /** Only the extracted shop/counterparty name is kept as the note, never the source text. */
+    static ImportCandidate withNote(ImportCandidate candidate, String label) {
+        if (label == null || label.trim().isEmpty()) return candidate;
+        String note = label.trim();
+        if (note.length() > 60) note = note.substring(0, 60);
+        JSONObject value = candidate.toJson();
+        NativeJson.put(value, "note", note);
+        return ImportCandidate.fromJson(value);
     }
 
     static ImportCandidate safeCandidate(ImportCandidate parsed, boolean uncertain) {
