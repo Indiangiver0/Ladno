@@ -71,6 +71,18 @@ public class SignedBankFormatsTest {
         assertNull(bank("Paid 1.234 KWD").amount); // 3-decimal currencies stay ambiguous
     }
 
+    @Test public void walletPushWithPlainAmountIsCardExpense() {
+        ImportCandidate wallet = BankMessageParser.parse("Samsung Wallet\n₸1,500.00 MAGNUM", 1793478600000L, "Asia/Almaty", true,
+            "com.samsung.android.spay");
+        assertEquals("expense", wallet.kind); assertEquals("1500.00", wallet.amount); assertEquals("high", wallet.confidence);
+        // The same text from an unknown app does not invent a direction.
+        assertNull(BankMessageParser.parse("Samsung Wallet\n₸1,500.00 MAGNUM", 1793478600000L, "Asia/Almaty", true, "kz.other.app").kind);
+        // Refunds through the wallet are never guessed as expenses.
+        assertNull(BankMessageParser.parse("Возврат ₸1,500.00 MAGNUM", 1793478600000L, "Asia/Almaty", true,
+            "com.samsung.android.spay").kind);
+        assertEquals("12500.00", bank("KZT 12,500 SMALL").amount);
+    }
+
     @Test public void phoneNumbersAndDatesAreNotSigns() {
         ImportCandidate value = bank("Покупка 1 000 ₸ 2026-10-31 +7 701 000 00 00");
         assertEquals("1000.00", value.amount);

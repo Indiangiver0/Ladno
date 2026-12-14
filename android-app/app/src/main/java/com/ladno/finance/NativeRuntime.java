@@ -72,6 +72,15 @@ final class NativeRuntime {
             try { ocr.initialize(); } catch (ContractException | OutOfMemoryError ignored) { }
             refresh();
         });
+        worker.execute(() -> {
+            android.content.SharedPreferences repairs = context.getSharedPreferences("repairs", Context.MODE_PRIVATE);
+            if (repairs.getBoolean("wallet-review-v1", false)) return;
+            try {
+                store.promoteWalletReviews(com.ladno.finance.core.BankMessageParser.WALLETS);
+                repairs.edit().putBoolean("wallet-review-v1", true).apply();
+                refresh();
+            } catch (RuntimeException ignored) { /* retried on next start */ }
+        });
         context.registerComponentCallbacks(new ComponentCallbacks2() {
             public void onConfigurationChanged(Configuration configuration) { }
             public void onLowMemory() { releaseOcrWhenIdle(); }

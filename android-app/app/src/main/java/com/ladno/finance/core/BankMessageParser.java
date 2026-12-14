@@ -25,6 +25,7 @@ public final class BankMessageParser {
     // Thousands grouped with "," or "." ("1,500.00 ₸", "12.500 KZT", "1,500 ₸"). For tenge-like
     // currencies (at most 2 decimals) three digits after a separator can only be a group.
     private static final Pattern GROUPED = Pattern.compile("(?<![0-9.,])([1-9][0-9]{0,2}(?:([,.])[0-9]{3})(?:\\2[0-9]{3})*)(?:([.,])([0-9]{1,2}))?(?![0-9])(?=\\s*(?:KZT|RUB|USD|EUR|₸|₽|€|\\$))");
+    private static final Pattern GROUPED_PREFIX = Pattern.compile("(?<=(?:KZT|RUB|USD|EUR|₸|₽|€|\\$)\\s?)([1-9][0-9]{0,2}(?:([,.])[0-9]{3})(?:\\2[0-9]{3})*)(?:([.,])([0-9]{1,2}))?(?![0-9.,])");
     private BankMessageParser() {}
     static String ungroup(String text) {
         Matcher matcher = GROUPED.matcher(text);
@@ -36,8 +37,36 @@ public final class BankMessageParser {
             matcher.appendReplacement(out, Matcher.quoteReplacement(value));
         }
         matcher.appendTail(out);
+        if (matcher.pattern() == GROUPED) return ungroupWith(GROUPED_PREFIX, out.toString());
         return out.toString();
     }
+    private static String ungroupWith(Pattern pattern, String text) {
+        Matcher matcher = pattern.matcher(text);
+        StringBuffer out = new StringBuffer();
+        while (matcher.find()) {
+            String group = matcher.group(2), decimal = matcher.group(3);
+            if (decimal != null && decimal.equals(group)) { matcher.appendReplacement(out, Matcher.quoteReplacement(matcher.group())); continue; }
+            String value = matcher.group(1).replace(group, "") + (decimal == null ? "" : "." + matcher.group(4));
+            matcher.appendReplacement(out, Matcher.quoteReplacement(value));
+        }
+        matcher.appendTail(out);
+        return out.toString();
+    }
+    /** Payment wallets notify only about card payments made through them. */
+    public static final java.util.Set<String> WALLETS = java.util.Collections.unmodifiableSet(new java.util.HashSet<>(
+        java.util.Arrays.asList("com.samsung.android.spay", "com.google.android.apps.walletnfcrel")));
+
+    /** Like parse, plus app context: a plain amount from a payment wallet is a card expense. */
+    public static ImportCandidate parse(String text, long postTimeMillis, String zoneId, boolean allowPostTimeDate, String packageName) {
+        ImportCandidate value = parse(text, postTimeMillis, zoneId, allowPostTimeDate);
+        if (value.kind != null || value.amount == null || packageName == null || !WALLETS.contains(packageName)
+                || ParseSupport.requiresReview(text)) return value;
+        List<String> reasons = new ArrayList<>(value.reasons);
+        reasons.remove("UNKNOWN_KIND");
+        return new ImportCandidate("expense", value.amount, value.currency, value.date, value.dateOrigin, value.note,
+            reasons, reasons.isEmpty() ? "high" : value.confidence, value.paymentReference);
+    }
+
     public static ImportCandidate parse(String text, long postTimeMillis, String zoneId, boolean allowPostTimeDate) {
         if (text == null || text.trim().isEmpty()) return ParseSupport.unavailable("UNAVAILABLE");
         if (text.length() > 65536) return ParseSupport.unavailable("LIMIT_EXCEEDED");

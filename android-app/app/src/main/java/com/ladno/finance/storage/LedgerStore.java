@@ -293,6 +293,35 @@ public final class LedgerStore implements StorageApi {
         }
         return null;
     }
+    /**
+     * One-time repair: wallet pushes captured before 0.6.2 were left in review only because the
+     * kind was unknown. Each is posted through the normal review path as an expense; anything
+     * with a possible duplicate or another problem stays in review. Returns how many posted.
+     */
+    public synchronized int promoteWalletReviews(java.util.Collection<String> walletPackages) {
+        List<String[]> rows = new ArrayList<>();
+        SQLiteDatabase read = helper.getReadableDatabase();
+        for (String wallet : walletPackages) {
+            try (Cursor cursor = read.rawQuery("SELECT c.id, c.revision, c.amount, c.currency, c.operation_date FROM import_candidates c "
+                    + "JOIN source_observations o ON o.candidate_id=c.id WHERE c.status='needs_review' AND c.source='notification' "
+                    + "AND c.kind IS NULL AND c.amount IS NOT NULL AND c.currency IS NOT NULL AND c.operation_date IS NOT NULL "
+                    + "AND o.provider_package=? AND NOT EXISTS (SELECT 1 FROM candidate_reasons r WHERE r.candidate_id=c.id "
+                    + "AND r.reason NOT IN ('UNKNOWN_KIND','LOW_CONFIDENCE','IDENTITY_UNCERTAIN'))", new String[]{wallet})) {
+                while (cursor.moveToNext()) rows.add(new String[]{cursor.getString(0), Long.toString(cursor.getLong(1)),
+                        cursor.getString(2), cursor.getString(3), cursor.getString(4)});
+            }
+        }
+        int posted = 0;
+        for (String[] row : rows) {
+            try {
+                execute("reviewCandidate", obj("id", row[0], "expectedRevision", Long.parseLong(row[1]), "decision", "post",
+                        "transaction", obj("kind", "expense", "date", row[4], "amount", row[2], "currency", row[3],
+                                "categoryId", null, "note", ""), "confirmDistinct", false));
+                posted++;
+            } catch (ContractException possibleDuplicateOrConflict) { /* stays in review for the user */ }
+        }
+        return posted;
+    }
     private static ContentValues transactionValues(TransactionInput input) {
         return values("kind", input.kind, "operation_date", input.date, "amount", input.money.amount,
                 "currency", input.money.currency, "scale", input.money.scale, "category_id", input.categoryId, "note", input.note);
@@ -477,6 +506,12 @@ public final class LedgerStore implements StorageApi {
                 String target = matches.iterator().next();
                 if (exists(db, "SELECT 1 FROM transactions WHERE id=? AND deleted=0 AND source!=? AND source!='manual'", target, source.kind)
                         && !exists(db, "SELECT 1 FROM import_candidates WHERE transaction_id=? AND source=? LIMIT 1", target, source.kind))
+                    crossChannel = target;
+                // A wallet push and the card bank's push for one payment come from different apps.
+                else if (source.kind.equals("notification") && source.packageName != null
+                        && exists(db, "SELECT 1 FROM transactions WHERE id=? AND deleted=0 AND source='notification'", target)
+                        && !exists(db, "SELECT 1 FROM import_candidates c JOIN source_observations o ON o.candidate_id=c.id WHERE c.transaction_id=? AND o.provider_package=? LIMIT 1",
+                            target, source.packageName))
                     crossChannel = target;
             }
             if (crossChannel != null) {

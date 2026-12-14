@@ -78,7 +78,7 @@ public final class BankNotificationService extends NotificationListenerService {
             try {
                 text = notificationText(notification);
                 candidate = BankMessageParser.parse(text, sbn.getPostTime(), settings.optString("zoneId"),
-                    "POST_TIME_IN_ZONE".equals(settings.optString("datePolicy")));
+                    "POST_TIME_IN_ZONE".equals(settings.optString("datePolicy")), sbn.getPackageName());
             } catch (NotificationText.LimitExceeded e) {
                 text = "LIMIT_EXCEEDED";
                 candidate = NativeRuntime.unavailableCandidate("LIMIT_EXCEEDED");

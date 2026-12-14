@@ -35,6 +35,14 @@ public final class CrossChannelLinkTest {
             candidate(amount, "2031-03-05"));
         assertEquals("review", second.getString("outcome"));
 
+        // A wallet push for the same payment (another app) is linked to the bank push too.
+        JSONObject wallet = source("notification", "wallet-" + run, "wallet-rev-" + run, null, null);
+        wallet.put("packageName", "com.samsung.android.spay");
+        f.store.execute("saveSources", object("packages", new JSONArray().put(BANK).put("com.samsung.android.spay")));
+        JSONObject walletResult = f.store.ingestCandidate(wallet, candidate(amount, "2031-03-05"));
+        assertEquals("linked", walletResult.getString("outcome"));
+        assertEquals(recordId, walletResult.getJSONObject("record").getString("id"));
+
         int same = 0;
         JSONArray records = f.store.state("2031-03", "KZT").getJSONArray("records");
         for (int i = 0; i < records.length(); i++) if (amount.equals(records.getJSONObject(i).getString("amount"))) same++;
